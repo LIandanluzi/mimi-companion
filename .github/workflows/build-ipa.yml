@@ -1,0 +1,62 @@
+name: Build IPA
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Build (unsigned)
+        run: |
+          xcodebuild \
+            -project MimiCompanion.xcodeproj \
+            -scheme MimiCompanion \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package IPA
+        run: |
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/MimiCompanion.app"
+          test -d "$APP_PATH"
+          rm -rf Payload MimiCompanion.ipa
+          mkdir Payload
+          cp -R "$APP_PATH" Payload/
+          zip -r MimiCompanion.ipa Payload
+          ls -lh MimiCompanion.ipa
+          unzip -l MimiCompanion.ipa | head -30
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MimiCompanion-ipa
+          path: MimiCompanion.ipa
+
+      - name: Publish to Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view latest-build >/dev/null 2>&1; then
+            gh release upload latest-build MimiCompanion.ipa --clobber
+          else
+            gh release create latest-build MimiCompanion.ipa \
+              --title "幂幂陪伴 latest build" \
+              --notes "未签名 IPA，需用自己的工具签名后安装（AltStore / SideStore / 爱思助手等）。"
+          fi
+
